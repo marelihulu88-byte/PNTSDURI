@@ -923,7 +923,7 @@
         // =====================================================================
         // 2. APPLICATION STATE & LOCALSTORAGE ENGINE
         // =====================================================================
-        let appData = createEmptyCloudData();
+        let appData = loadData();
         let currentView = 'public'; // 'public' | 'admin-login' | 'admin' | 'bph-login' | 'bph'
         let isAdminLoggedIn = false;
         let currentAdminTab = 'dashboard'; // 'dashboard' | 'site' | 'members' | 'events' | 'announcements' | 'albums' | 'bph_finance' | 'reviews' | 'visitors' | 'settings'
@@ -988,34 +988,22 @@
         }
 
         /**
-         * Database Google Sheets adalah sumber data utama.
-         * Cache localStorage lama sengaja TIDAK dipakai untuk mengisi website
-         * atau dipindahkan otomatis ke database baru.
+         * Safely loads data from localStorage or falls back to DEFAULT_DATA.
          */
-        function createEmptyCloudData() {
-            const empty = JSON.parse(JSON.stringify(DEFAULT_DATA));
-            ['members', 'events', 'announcements', 'bph', 'finance', 'reviews', 'visitorLogs', 'albums'].forEach(key => {
-                empty[key] = [];
-            });
-            delete empty.adminAuth;
-            return empty;
-        }
-
-        function normalizeCloudData(raw) {
-            const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-            const base = createEmptyCloudData();
-            const merged = { ...base, ...source };
-            // Jika suatu daftar belum ada di database, tampilkan kosong, bukan data contoh/cache lama.
-            ['members', 'events', 'announcements', 'bph', 'finance', 'reviews', 'visitorLogs', 'albums'].forEach(key => {
-                merged[key] = Array.isArray(source[key]) ? source[key] : [];
-            });
-            delete merged.adminAuth;
-            return mergeWithDefaultData(merged);
-        }
-
         function loadData() {
-            // Jangan membaca cache browser sebagai sumber data organisasi.
-            return createEmptyCloudData();
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) {
+                    const initial = JSON.parse(JSON.stringify(DEFAULT_DATA));
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
+                    return initial;
+                }
+                const parsed = JSON.parse(raw);
+                return mergeWithDefaultData(parsed);
+            } catch (err) {
+                console.error('Gagal memuat data localStorage:', err);
+                return JSON.parse(JSON.stringify(DEFAULT_DATA));
+            }
         }
 
         /** Local cache + Cloudflare/Apps Script synchronization. */
@@ -1161,42 +1149,63 @@
         async function syncPublicFromCloud() {
             try {
                 const result = await pntsApi('/api/data', { method: 'GET' });
-                if (!result || result.success !== true) {
-                    throw new Error(result && result.message || 'Database tidak memberikan konfirmasi data.');
+                if (result.data && Object.keys(result.data).length) {
+                    appData = mergeWithDefaultData({ ...appData, ...result.data });
+                    updateSiteFavicon();
+                    saveData(true);
+                    if (currentView === 'public') renderPublicPortal();
                 }
-                // Selalu ganti dengan data dari Spreadsheet; jangan gabungkan cache lama.
-                appData = normalizeCloudData(result.data || {});
-                updateSiteFavicon();
-                saveData(true);
                 pntsCloudReady = true;
-                if (currentView === 'public') renderPublicPortal();
             } catch (err) {
-                console.error('Gagal membaca database PNTS DURI:', err);
-                // Jika server tidak dapat dibaca, jangan tampilkan data cache lama seolah-olah data terbaru.
-                appData = createEmptyCloudData();
+                console.warn('Sinkronisasi data online ditunda; cache lokal tetap ditampilkan:', err);
                 pntsCloudReady = false;
-                if (currentView === 'public') renderPublicPortal();
-                showToast('Database belum dapat dibaca. Data lama dari browser tidak digunakan. ' + err.message, 'error');
             }
         }
 
         async function loadAdminDatabaseOrMigrate() {
-            // Worker yang sedang dipakai sudah menyediakan endpoint data admin penuh.
-            // Jangan fallback ke endpoint publik dan jangan migrasikan data localStorage.
-            const result = await pntsApi('/api/admin/data', { method: 'GET' });
-            if (!result || result.success !== true) {
-                throw new Error(result && result.message || 'Database tidak memberikan konfirmasi data admin.');
+            let result;
+            let usedPublicFallback = false;
+            try {
+                // Prioritaskan endpoint admin penuh (/api/admin/data) agar data kas, pending, & log terbaca lengkap
+                result = await pntsApi('/api/admin/data', { method: 'GET' });
+            } catch (adminRouteErr) {
+                const errMsg = String(adminRouteErr && adminRouteErr.message || '');
+                // Jika error karena sesi/token tidak valid, jangan fallback ke data publik
+                if (/401|403|sesi|ditolak|tidak valid/i.test(errMsg)) {
+                    throw adminRouteErr;
+                }
+                // Fallback hanya jika Worker lama belum memiliki rute /api/admin/data (404)
+                result = await pntsApi('/api/data', { method: 'GET' });
+                usedPublicFallback = true;
             }
-
-            appData = normalizeCloudData(result.data || {});
-            saveData(true);
+            const serverData = result.data || {};
+            if (Object.keys(serverData).length === 0) {
+                const initial = JSON.parse(JSON.stringify(appData));
+                const cloudData = await prepareCloudData(initial);
+                const migrated = await pntsApi('/api/data', { method: 'PUT', body: JSON.stringify({ data: cloudData }) });
+                if (typeof migrated.revision === 'number') cloudData._bphRevision = migrated.revision;
+                appData = mergeWithDefaultData(cloudData);
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
+                showToast('Data lama berhasil dipindahkan ke database PNTS DURI.', 'success');
+            } else if (usedPublicFallback) {
+                // Pertahankan data privat lokal (kas, pendaftar pending, riwayat pengunjung) agar tidak hilang
+                const preservedFinance = Array.isArray(appData.finance) ? appData.finance : DEFAULT_DATA.finance;
+                const preservedLogs = Array.isArray(appData.visitorLogs) ? appData.visitorLogs : DEFAULT_DATA.visitorLogs;
+                const localPending = (appData.members || []).filter(m => m.verification === 'pending');
+                const mergedMembers = [...localPending, ...(serverData.members || [])];
+                appData = mergeWithDefaultData({
+                    ...DEFAULT_DATA,
+                    ...serverData,
+                    members: mergedMembers,
+                    finance: preservedFinance,
+                    visitorLogs: preservedLogs
+                });
+                saveData(true);
+            } else {
+                appData = mergeWithDefaultData({ ...DEFAULT_DATA, ...serverData });
+                saveData(true);
+            }
             pntsCloudReady = true;
-
-            const hasRecords = ['members', 'events', 'announcements', 'bph', 'finance', 'reviews', 'albums']
-                .some(key => Array.isArray(appData[key]) && appData[key].length > 0);
-            if (!hasRecords) {
-                showToast('Database baru masih kosong. Tidak ada data lama yang dipindahkan. Silakan isi data baru melalui Portal Admin.', 'info');
-            }
         }
 
         async function syncAdminFromCloud() {
@@ -1210,15 +1219,12 @@
             }
         }
 
-        // Jika tab lain berubah, baca ulang dari Spreadsheet (bukan dari cache browser).
+        // Listen for cross-tab localStorage updates for true multi-tab real-time sync
         window.addEventListener('storage', (e) => {
-            if (e.key !== STORAGE_KEY) return;
-            if (currentView === 'admin' && pntsAdminToken) {
-                loadAdminDatabaseOrMigrate().then(renderAdminDashboard).catch(err => {
-                    showToast('Gagal memuat perubahan dari database: ' + err.message, 'error');
-                });
-            } else {
-                syncPublicFromCloud();
+            if (e.key === STORAGE_KEY) {
+                appData = loadData();
+                if (currentView === 'public') renderPublicPortal();
+                if (currentView === 'admin') renderAdminDashboard();
             }
         });
 
