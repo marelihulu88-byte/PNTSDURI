@@ -1997,28 +1997,53 @@
                     ${sortedAnnouncements.length === 0 ? `
                         <div class="glass-panel rounded-2xl p-10 text-center text-slate-400">Belum ada pengumuman saat ini.</div>
                     ` : `
-                    <div class="space-y-4 max-w-4xl mx-auto">
-                        ${sortedAnnouncements.map(ann => `
-                            <article class="gsap-card glass-panel rounded-2xl p-6 ${ann.pinned ? 'border-emas-500/45 bg-emas-500/[0.04]' : ''} transition">
-                                <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                                    <div class="flex items-center gap-2">
-                                        ${ann.pinned ? `
-                                            <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gorga-600 text-white text-[11px] font-bold uppercase tracking-wider">
-                                                <i data-lucide="pin" class="w-3 h-3"></i> Penting / Disematkan
-                                            </span>` : `
-                                            <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/10 text-slate-300 text-[11px] font-semibold">
-                                                Warta
-                                            </span>`}
+                    <div class="space-y-6 max-w-5xl mx-auto">
+                        ${sortedAnnouncements.map((ann, index) => {
+                            const hasStructuredWarta = !!(ann.category || ann.tema || ann.nats || ann.waktuTempat || (Array.isArray(ann.liturgy) && ann.liturgy.length) || ann.catatan);
+                            const liturgyRows = Array.isArray(ann.liturgy) ? ann.liturgy : [];
+                            return `
+                            <article class="relative overflow-hidden rounded-3xl border ${ann.pinned ? 'border-emas-400/45' : 'border-white/10'} bg-gradient-to-br from-[#17130f] via-[#111318] to-[#171923] shadow-[0_18px_55px_rgba(0,0,0,.28)] transition duration-300 hover:-translate-y-1 hover:border-emas-400/45">
+                                <div class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-emas-500 via-red-500 to-emas-500"></div>
+                                <div class="p-5 sm:p-7">
+                                    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            ${ann.pinned ? `<span class="inline-flex items-center gap-1.5 rounded-full bg-red-600/15 border border-red-500/35 px-3 py-1 text-[10px] font-extrabold uppercase tracking-wider text-red-300"><i data-lucide="pin" class="w-3 h-3"></i> Penting / Disematkan</span>` : `<span class="inline-flex items-center gap-1.5 rounded-full bg-white/[0.07] border border-white/10 px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-300"><i data-lucide="megaphone" class="w-3 h-3"></i> Informasi Punguan</span>`}
+                                            ${ann.category ? `<span class="rounded-full bg-emas-500/10 border border-emas-500/25 px-3 py-1 text-[10px] font-semibold text-emas-300">${escapeHtml(ann.category)}</span>` : ''}
+                                        </div>
+                                        <span class="inline-flex items-center gap-1.5 text-xs text-slate-400"><i data-lucide="calendar-days" class="w-3.5 h-3.5"></i>${formatDateIndo(ann.date)}</span>
                                     </div>
-                                    <span class="text-xs text-slate-400 flex items-center gap-1.5">
-                                        <i data-lucide="calendar-clock" class="w-3.5 h-3.5"></i>
-                                        ${formatDateIndo(ann.date)}
-                                    </span>
+
+                                    <h3 class="text-xl sm:text-2xl font-extrabold leading-tight tracking-tight text-white mb-3">${escapeHtml(ann.title)}</h3>
+
+                                    ${hasStructuredWarta ? `
+                                        ${ann.waktuTempat ? `<div class="flex items-start gap-2 text-sm text-slate-300 mb-5"><i data-lucide="map-pin" class="w-4 h-4 mt-0.5 shrink-0 text-red-400"></i><span>${escapeHtml(ann.waktuTempat)}</span></div>` : ''}
+                                        ${(ann.tema || ann.nats || ann.pelayan) ? `
+                                            <div class="rounded-2xl border border-emas-500/20 bg-gradient-to-r from-emas-500/[0.09] to-white/[0.025] p-4 sm:p-5 mb-5">
+                                                <div class="text-[10px] font-extrabold uppercase tracking-[.18em] text-red-300 mb-2">Tema & Ayat Renungan</div>
+                                                ${ann.tema ? `<div class="text-lg sm:text-xl font-extrabold text-white leading-snug">â€œ${escapeHtml(ann.tema)}â€</div>` : ''}
+                                                <div class="flex flex-wrap gap-x-5 gap-y-2 mt-3 text-xs text-slate-300">
+                                                    ${ann.nats ? `<span class="inline-flex items-center gap-1.5"><i data-lucide="book-open" class="w-3.5 h-3.5 text-emas-300"></i><b class="text-emas-200">Nats:</b> ${escapeHtml(ann.nats)}</span>` : ''}
+                                                    ${ann.pelayan ? `<span class="inline-flex items-center gap-1.5"><i data-lucide="user-round" class="w-3.5 h-3.5 text-emerald-300"></i>${escapeHtml(ann.pelayan)}</span>` : ''}
+                                                </div>
+                                            </div>` : ''}
+                                        ${liturgyRows.length ? `
+                                            <div class="mb-5">
+                                                <div class="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-300 mb-3"><i data-lucide="list-ordered" class="w-4 h-4 text-red-400"></i> Susunan Tata Ibadah / Acara</div>
+                                                <ol class="space-y-2.5">
+                                                    ${liturgyRows.map((item, i) => `<li class="flex gap-3 items-start rounded-xl bg-white/[0.035] border border-white/[0.055] px-3.5 py-3"><span class="flex items-center justify-center shrink-0 w-6 h-6 rounded-lg bg-red-500/10 text-red-300 text-xs font-extrabold">${i+1}</span><div class="min-w-0"><div class="text-[10px] uppercase tracking-wider font-bold text-emas-300 mb-0.5">${escapeHtml(item.type || '')}</div><div class="text-sm text-slate-200 leading-relaxed">${escapeHtml(item.detail || '')}</div></div></li>`).join('')}
+                                                </ol>
+                                            </div>` : ''}
+                                        ${ann.catatan ? `<div class="rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.045] p-4"><div class="flex items-center gap-2 text-xs font-extrabold text-emerald-300 mb-2"><i data-lucide="heart-handshake" class="w-4 h-4"></i> Warta Anggota & Pokok Doa</div><p class="text-sm text-slate-300 leading-relaxed whitespace-pre-line">${escapeHtml(ann.catatan)}</p></div>` : ''}
+                                    ` : `
+                                        <div class="text-sm sm:text-[15px] text-slate-300 leading-7 whitespace-pre-line">${escapeHtml(ann.content || '')}</div>
+                                    `}
+                                    <div class="mt-5 pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+                                        <span class="inline-flex items-center gap-1.5"><i data-lucide="church" class="w-3.5 h-3.5 text-emas-400"></i> Diterbitkan oleh ${escapeHtml(ann.author || 'BPH PNTS Duri')}</span>
+                                        <span class="inline-flex items-center gap-1.5 text-emerald-300/80"><i data-lucide="badge-check" class="w-3.5 h-3.5"></i> Informasi Resmi PNTS Duri</span>
+                                    </div>
                                 </div>
-                                <h3 class="text-lg font-bold text-white mb-2">${escapeHtml(ann.title)}</h3>
-                                <p class="text-sm text-slate-300 leading-relaxed">${escapeHtml(ann.content)}</p>
-                            </article>
-                        `).join('')}
+                            </article>`;
+                        }).join('')}
                     </div>`}
                 </section>
 
